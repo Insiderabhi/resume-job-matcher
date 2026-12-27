@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Bookmark,
   Briefcase,
   Building2,
   CheckCircle2,
@@ -28,12 +29,17 @@ import type {
 import { extractResumeProfile, parseResumeFile } from "@/lib/resumeParser";
 import { keywordMatchJobs, refineTopMatchesWithAI } from "@/lib/jobMatcher";
 import { generateCoverLetter } from "@/lib/coverLetter";
+import { generateAutofillBookmarklet } from "@/lib/bookmarklet";
 
 const STORAGE_KEY = "resumematch_applied_jobs_v1";
 
 export default function HomePage() {
   const [resume, setResume] = useState<ParsedResume | null>(null);
   const [editableText, setEditableText] = useState("");
+  const [candidateName, setCandidateName] = useState("");
+  const [candidateEmail, setCandidateEmail] = useState("");
+  const [candidatePhone, setCandidatePhone] = useState("");
+  const [copiedBookmarklet, setCopiedBookmarklet] = useState(false);
   const [jobs, setJobs] = useState<JobListing[]>([]);
   const [matchedJobs, setMatchedJobs] = useState<MatchedJob[]>([]);
   const [matchMode, setMatchMode] = useState<
@@ -142,6 +148,9 @@ export default function HomePage() {
       }
       setResume(parsed);
       setEditableText(parsed.rawText);
+      setCandidateName(parsed.name ?? "");
+      setCandidateEmail(parsed.email ?? "");
+      setCandidatePhone(parsed.phone ?? "");
       setIsParsing(false);
       await runMatching(parsed, jobs);
     } catch (err) {
@@ -228,6 +237,28 @@ export default function HomePage() {
 
   const selectedJobObjects = matchedJobs.filter((j) => selectedIds.has(j.id));
   const indiaCount = jobs.filter((j) => j.isIndia).length;
+
+  const activeCoverLetter =
+    selectedJobObjects.length > 0
+      ? draftLetters[selectedJobObjects[0].id] ?? ""
+      : "";
+
+  const bookmarkletUrl = useMemo(
+    () =>
+      generateAutofillBookmarklet({
+        name: candidateName,
+        email: candidateEmail,
+        phone: candidatePhone,
+        coverLetter: activeCoverLetter,
+      }),
+    [candidateName, candidateEmail, candidatePhone, activeCoverLetter]
+  );
+
+  const copyBookmarklet = async () => {
+    await navigator.clipboard.writeText(bookmarkletUrl);
+    setCopiedBookmarklet(true);
+    setTimeout(() => setCopiedBookmarklet(false), 2000);
+  };
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
@@ -364,6 +395,30 @@ export default function HomePage() {
                   </div>
                 </div>
               )}
+
+              <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={candidateName}
+                  onChange={(e) => setCandidateName(e.target.value)}
+                  placeholder="Full Name"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                />
+                <input
+                  type="email"
+                  value={candidateEmail}
+                  onChange={(e) => setCandidateEmail(e.target.value)}
+                  placeholder="Email"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={candidatePhone}
+                  onChange={(e) => setCandidatePhone(e.target.value)}
+                  placeholder="Phone"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                />
+              </div>
 
               <div className="mt-4">
                 <div className="mb-1.5 flex items-center justify-between">
@@ -660,6 +715,40 @@ export default function HomePage() {
               >
                 <X className="h-5 w-5" />
               </button>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-900">
+                    <Bookmark className="h-3.5 w-3.5" />
+                    1-Click Autofill Bookmarklet
+                  </h3>
+                  <p className="mt-0.5 text-xs text-indigo-800/80">
+                    Drag the button to your browser&apos;s Bookmarks Bar, then
+                    click it on any company career page to autofill your Name,
+                    Email, Phone &amp; Cover Letter.
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <a
+                    ref={(el) => {
+                      if (el) el.setAttribute("href", bookmarkletUrl);
+                    }}
+                    onClick={(e) => e.preventDefault()}
+                    draggable
+                    className="cursor-grab rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 active:cursor-grabbing"
+                  >
+                    ⚡ ResumeMatch Autofill
+                  </a>
+                  <button
+                    onClick={copyBookmarklet}
+                    className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                  >
+                    {copiedBookmarklet ? "Copied!" : "Copy Code"}
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="mt-5 space-y-6">
