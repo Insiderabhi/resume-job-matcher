@@ -1,0 +1,35 @@
+export interface ParsedResume {
+  fileName: string;
+  fileType: "pdf" | "text" | "image";
+  rawText: string;
+  skills: string[];
+  email: string | null;
+  suggestedTitle: string | null;
+}
+
+export interface JobListing {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  remote: boolean;
+  tags: string[];
+  description: string;
+  applyUrl: string;
+  source: "Arbeitnow" | "Remotive";
+  postedAt: string;
+}
+
+export interface MatchedJob extends JobListing {
+  score: number; // 0 to 100
+  matchedSkills: string[];
+}
+
+export interface ApplicationRecord {
+  jobId: string;
+  title: string;
+  company: string;
+  applyUrl: string;
+  coverLetter: string;
+  appliedAt: string;
+}
