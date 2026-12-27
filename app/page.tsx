@@ -26,7 +26,7 @@ import type {
   WorkMode,
 } from "@/lib/types";
 import { extractResumeProfile, parseResumeFile } from "@/lib/resumeParser";
-import { matchJobsWithResume } from "@/lib/jobMatcher";
+import { keywordMatchJobs, refineTopMatchesWithAI } from "@/lib/jobMatcher";
 import { generateCoverLetter } from "@/lib/coverLetter";
 
 const STORAGE_KEY = "resumematch_applied_jobs_v1";
@@ -97,18 +97,22 @@ export default function HomePage() {
   const runMatching = useCallback(
     async (parsed: ParsedResume, availableJobs: JobListing[]) => {
       setIsMatching(true);
-      setMatchStatus("Preparing open-source AI matcher...");
+      setMatchStatus("Ranking jobs...");
       try {
         const currentJobs =
           availableJobs.length > 0 ? availableJobs : await loadJobs();
-        const { matched, mode } = await matchJobsWithResume(
+        const instant = keywordMatchJobs(parsed, currentJobs);
+        setMatchedJobs(instant);
+        setMatchMode("keyword-fallback");
+        setSelectedIds(new Set());
+
+        const { matched, mode } = await refineTopMatchesWithAI(
           parsed,
-          currentJobs,
+          instant,
           (msg) => setMatchStatus(msg)
         );
         setMatchedJobs(matched);
         setMatchMode(mode);
-        setSelectedIds(new Set());
       } catch (err) {
         setError(err instanceof Error ? err.message : "Matching failed.");
       } finally {
@@ -488,18 +492,14 @@ export default function HomePage() {
               </div>
             )}
 
-            {isMatching ? (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
-                <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
-                <p className="mt-3 text-sm font-medium text-slate-700">
-                  {matchStatus}
-                </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  First run downloads the compact open-source model in your
-                  browser.
-                </p>
+            {isMatching && (
+              <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-indigo-100 bg-indigo-50/60 px-3.5 py-2 text-xs font-medium text-indigo-700">
+                <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                <span>{matchStatus || "Refining top matches with AI..."}</span>
               </div>
-            ) : matchedJobs.length === 0 ? (
+            )}
+
+            {matchedJobs.length === 0 && !isMatching ? (
               <div className="flex flex-col items-center justify-center py-16 text-center text-slate-400">
                 <Briefcase className="h-10 w-10 text-slate-300" />
                 <p className="mt-3 text-sm font-medium text-slate-600">
