@@ -7,16 +7,20 @@ export interface ParsedResume {
   suggestedTitle: string | null;
 }
 
+export type WorkMode = "remote" | "onsite" | "hybrid";
+
 export interface JobListing {
   id: string;
   title: string;
   company: string;
   location: string;
   remote: boolean;
+  workMode: WorkMode;
+  isIndia: boolean;
   tags: string[];
   description: string;
   applyUrl: string;
-  source: "Arbeitnow" | "Remotive";
+  source: string;
   postedAt: string;
 }
 
