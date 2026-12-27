@@ -3,7 +3,9 @@ export interface ParsedResume {
   fileType: "pdf" | "text" | "image";
   rawText: string;
   skills: string[];
+  name: string | null;
   email: string | null;
+  phone: string | null;
   suggestedTitle: string | null;
 }
 
