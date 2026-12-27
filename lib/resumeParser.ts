@@ -69,6 +69,15 @@ export function extractResumeProfile(
     /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/
   );
 
+  const phoneMatch = rawText.match(
+    /(?:\+?\d{1,3}[\s-]?)?\(?\d{3,5}\)?[\s.-]?\d{3,5}[\s.-]?\d{3,5}/
+  );
+
+  const firstLine = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.length >= 2 && l.length <= 50 && !l.includes("@") && !/\d{4}/.test(l));
+
   const skills = KNOWN_SKILLS.filter((skill) => {
     const pattern = new RegExp(`(^|[^a-zA-Z0-9])${escapeRegex(skill)}([^a-zA-Z0-9]|$)`, "i");
     return pattern.test(rawText);
@@ -95,7 +104,9 @@ export function extractResumeProfile(
     fileType,
     rawText: rawText.trim(),
     skills,
+    name: firstLine ?? null,
     email: emailMatch ? emailMatch[0] : null,
+    phone: phoneMatch ? phoneMatch[0].trim() : null,
     suggestedTitle,
   };
 }
