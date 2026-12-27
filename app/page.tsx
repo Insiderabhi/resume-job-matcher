@@ -52,6 +52,7 @@ export default function HomePage() {
     "all"
   );
   const [workModeFilter, setWorkModeFilter] = useState<"all" | WorkMode>("all");
+  const [minMatch, setMinMatch] = useState<number>(0);
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [appliedMap, setAppliedMap] = useState<
@@ -168,6 +169,7 @@ export default function HomePage() {
       if (workModeFilter !== "all" && j.workMode !== workModeFilter) {
         return false;
       }
+      if (j.score < minMatch) return false;
       if (!q) return true;
       return (
         j.title.toLowerCase().includes(q) ||
@@ -176,7 +178,7 @@ export default function HomePage() {
         j.location.toLowerCase().includes(q)
       );
     });
-  }, [matchedJobs, searchQuery, regionFilter, workModeFilter]);
+  }, [matchedJobs, searchQuery, regionFilter, workModeFilter, minMatch]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -481,6 +483,29 @@ export default function HomePage() {
                         className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                           workModeFilter === opt.id
                             ? "bg-indigo-600 text-white"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-medium text-slate-400">
+                      Min Match:
+                    </span>
+                    {[
+                      { value: 0, label: "All" },
+                      { value: 75, label: "75%+" },
+                      { value: 90, label: "90%+" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        onClick={() => setMinMatch(opt.value)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                          minMatch === opt.value
+                            ? "bg-emerald-600 text-white"
                             : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                         }`}
                       >
