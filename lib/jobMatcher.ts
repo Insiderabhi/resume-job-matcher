@@ -72,14 +72,20 @@ export function keywordMatchJobs(
     }
 
     const wordScore = uniqueJobWords.size
-      ? Math.min(1, overlap / Math.min(25, uniqueJobWords.size))
+      ? Math.min(1, overlap / Math.min(14, uniqueJobWords.size))
       : 0;
-    const skillBoost = Math.min(1, matchedSkills.length / 4);
-    const score = Math.round((wordScore * 0.55 + skillBoost * 0.45) * 100);
+    const skillBoost = Math.min(1, matchedSkills.length / 2);
+    const titleBoost =
+      resume.suggestedTitle &&
+      job.title.toLowerCase().includes(resume.suggestedTitle.split(" ")[0].toLowerCase())
+        ? 0.15
+        : 0;
+    const rawScore = wordScore * 0.4 + skillBoost * 0.5 + titleBoost;
+    const score = Math.round(Math.min(0.98, rawScore) * 100);
 
     return {
       ...job,
-      score: Math.max(15, Math.min(98, score)),
+      score: Math.max(20, Math.min(98, score)),
       matchedSkills,
     };
   });
@@ -140,17 +146,18 @@ export async function refineTopMatchesWithAI(
       for (let k = 0; k < batch.length; k++) {
         const job = batch[k];
         const sim = cosineSimilarity(resumeVec, vecs[k]);
-        const normalizedSim = Math.max(0, Math.min(1, (sim - 0.1) / 0.6));
+        // all-MiniLM-L6-v2 cosine similarity for strong resume-job matches typically ranges 0.30 - 0.55
+        const normalizedSim = Math.max(0, Math.min(1, (sim - 0.12) / 0.38));
         const skillScore = resume.skills.length
           ? Math.min(
               1,
-              job.matchedSkills.length / Math.min(5, resume.skills.length)
+              job.matchedSkills.length / Math.min(3, resume.skills.length)
             )
-          : 0.3;
-        const score = Math.round((normalizedSim * 0.7 + skillScore * 0.3) * 100);
+          : 0.4;
+        const score = Math.round((normalizedSim * 0.65 + skillScore * 0.35) * 100);
         refinedTop.push({
           ...job,
-          score: Math.max(10, Math.min(99, score)),
+          score: Math.max(20, Math.min(98, score)),
         });
       }
     }
