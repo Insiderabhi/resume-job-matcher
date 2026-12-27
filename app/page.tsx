@@ -3,12 +3,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Briefcase,
+  Building2,
   CheckCircle2,
   Copy,
   ExternalLink,
   FileText,
+  Globe,
   Image as ImageIcon,
   Loader2,
+  MapPin,
   RefreshCw,
   Search,
   Sparkles,
@@ -20,6 +23,7 @@ import type {
   JobListing,
   MatchedJob,
   ParsedResume,
+  WorkMode,
 } from "@/lib/types";
 import { extractResumeProfile, parseResumeFile } from "@/lib/resumeParser";
 import { matchJobsWithResume } from "@/lib/jobMatcher";
@@ -32,7 +36,9 @@ export default function HomePage() {
   const [editableText, setEditableText] = useState("");
   const [jobs, setJobs] = useState<JobListing[]>([]);
   const [matchedJobs, setMatchedJobs] = useState<MatchedJob[]>([]);
-  const [matchMode, setMatchMode] = useState<"semantic-ai" | "keyword-fallback" | null>(null);
+  const [matchMode, setMatchMode] = useState<
+    "semantic-ai" | "keyword-fallback" | null
+  >(null);
 
   const [isParsing, setIsParsing] = useState(false);
   const [parseStatus, setParseStatus] = useState("");
@@ -42,14 +48,20 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [regionFilter, setRegionFilter] = useState<"all" | "india" | "global">(
+    "all"
+  );
+  const [workModeFilter, setWorkModeFilter] = useState<"all" | WorkMode>("all");
+
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [appliedMap, setAppliedMap] = useState<Record<string, ApplicationRecord>>({});
+  const [appliedMap, setAppliedMap] = useState<
+    Record<string, ApplicationRecord>
+  >({});
   const [showApplyModal, setShowApplyModal] = useState(false);
   const [draftLetters, setDraftLetters] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Load saved application history from localStorage
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -68,7 +80,6 @@ export default function HomePage() {
     }
   };
 
-  // Fetch live public jobs on mount
   const loadJobs = useCallback(async (): Promise<JobListing[]> => {
     const res = await fetch("/api/jobs");
     if (!res.ok) throw new Error("Failed to fetch live job listings.");
@@ -147,15 +158,21 @@ export default function HomePage() {
 
   const filteredJobs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return matchedJobs;
-    return matchedJobs.filter(
-      (j) =>
+    return matchedJobs.filter((j) => {
+      if (regionFilter === "india" && !j.isIndia) return false;
+      if (regionFilter === "global" && j.isIndia) return false;
+      if (workModeFilter !== "all" && j.workMode !== workModeFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         j.title.toLowerCase().includes(q) ||
         j.company.toLowerCase().includes(q) ||
         j.tags.some((t) => t.toLowerCase().includes(q)) ||
         j.location.toLowerCase().includes(q)
-    );
-  }, [matchedJobs, searchQuery]);
+      );
+    });
+  }, [matchedJobs, searchQuery, regionFilter, workModeFilter]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -204,6 +221,7 @@ export default function HomePage() {
   };
 
   const selectedJobObjects = matchedJobs.filter((j) => selectedIds.has(j.id));
+  const indiaCount = jobs.filter((j) => j.isIndia).length;
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
@@ -218,13 +236,13 @@ export default function HomePage() {
             ResumeMatch AI
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Upload your resume (PDF, TXT, or Photo), match against live jobs, and
-            apply to your top picks in one flow.
+            Upload your resume (PDF, TXT, or Photo), filter by India / Remote /
+            Onsite, and apply directly on official company portals.
           </p>
         </div>
-        <div className="flex items-center gap-3 text-xs text-slate-500">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <span className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700">
-            Live Jobs Loaded: {jobs.length}
+            Live Jobs: {jobs.length} ({indiaCount} India)
           </span>
           <span className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-emerald-700">
             Applied: {Object.keys(appliedMap).length}
@@ -235,7 +253,10 @@ export default function HomePage() {
       {error && (
         <div className="mb-6 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="p-1 hover:opacity-70">
+          <button
+            onClick={() => setError(null)}
+            className="p-1 hover:opacity-70"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -369,14 +390,14 @@ export default function HomePage() {
             <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-lg font-semibold text-slate-900">
-                  Matched Job Opportunities
+                  Official Portal &amp; Live Job Matches
                 </h2>
                 <p className="text-xs text-slate-500">
                   {matchMode === "semantic-ai"
                     ? "Ranked by open-source AI embeddings (all-MiniLM-L6-v2)"
                     : matchMode === "keyword-fallback"
                     ? "Ranked by skill & keyword overlap"
-                    : "Upload your resume to rank live jobs from Arbeitnow & Remotive"}
+                    : "Upload your resume to rank jobs from official company portals"}
                 </p>
               </div>
               {matchedJobs.length > 0 && (
@@ -399,15 +420,71 @@ export default function HomePage() {
             </div>
 
             {matchedJobs.length > 0 && (
-              <div className="relative mt-4">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter by title, company, skill, or location..."
-                  className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
-                />
+              <div className="mt-4 space-y-3">
+                <div className="relative">
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter by title, company, skill, or city (e.g. Bengaluru)..."
+                    className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                {/* Location & Work Mode Filters */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-medium text-slate-400">
+                      Region:
+                    </span>
+                    {(
+                      [
+                        { id: "all", label: "All" },
+                        { id: "india", label: "India" },
+                        { id: "global", label: "Outside India" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        onClick={() => setRegionFilter(opt.id)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                          regionFilter === opt.id
+                            ? "bg-slate-900 text-white"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-medium text-slate-400">
+                      Work Mode:
+                    </span>
+                    {(
+                      [
+                        { id: "all", label: "All" },
+                        { id: "remote", label: "Remote" },
+                        { id: "onsite", label: "Onsite" },
+                        { id: "hybrid", label: "Hybrid" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        onClick={() => setWorkModeFilter(opt.id)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                          workModeFilter === opt.id
+                            ? "bg-indigo-600 text-white"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -418,7 +495,8 @@ export default function HomePage() {
                   {matchStatus}
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
-                  First run downloads the compact open-source model in your browser.
+                  First run downloads the compact open-source model in your
+                  browser.
                 </p>
               </div>
             ) : matchedJobs.length === 0 ? (
@@ -428,9 +506,14 @@ export default function HomePage() {
                   No resume analyzed yet
                 </p>
                 <p className="mt-1 max-w-sm text-xs">
-                  Upload a PDF, text file, or photo of your resume on the left to
-                  see ranked job matches.
+                  Upload a PDF, text file, or photo of your resume on the left
+                  to see ranked job matches from India &amp; global company
+                  portals.
                 </p>
+              </div>
+            ) : filteredJobs.length === 0 ? (
+              <div className="py-12 text-center text-sm text-slate-500">
+                No jobs match the selected Region / Work Mode filters.
               </div>
             ) : (
               <div className="mt-4 space-y-3">
@@ -460,6 +543,28 @@ export default function HomePage() {
                               <h3 className="text-sm font-semibold text-slate-900">
                                 {job.title}
                               </h3>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${
+                                  job.workMode === "remote"
+                                    ? "bg-sky-50 text-sky-700"
+                                    : job.workMode === "hybrid"
+                                    ? "bg-purple-50 text-purple-700"
+                                    : "bg-slate-100 text-slate-700"
+                                }`}
+                              >
+                                {job.workMode === "remote" ? (
+                                  <Globe className="h-3 w-3" />
+                                ) : (
+                                  <Building2 className="h-3 w-3" />
+                                )}
+                                {job.workMode}
+                              </span>
+                              {job.isIndia && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-700">
+                                  <MapPin className="h-3 w-3" />
+                                  India
+                                </span>
+                              )}
                               {isApplied && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
                                   <CheckCircle2 className="h-3 w-3" />
@@ -469,7 +574,9 @@ export default function HomePage() {
                             </div>
                             <p className="mt-0.5 text-xs text-slate-600">
                               {job.company} · {job.location} ·{" "}
-                              <span className="text-slate-400">{job.source}</span>
+                              <span className="text-slate-400">
+                                {job.source}
+                              </span>
                             </p>
                           </div>
                         </div>
@@ -518,8 +625,8 @@ export default function HomePage() {
                   Apply to Selected Positions ({selectedJobObjects.length})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Copy your tailored pitch, open the company career page to submit,
-                  and track your status.
+                  Copy your tailored pitch, open the official company career
+                  portal to submit, and track your status.
                 </p>
               </div>
               <button
@@ -543,7 +650,10 @@ export default function HomePage() {
                         <h3 className="text-sm font-semibold text-slate-900">
                           {job.title} — {job.company}
                         </h3>
-                        <p className="text-xs text-slate-500">{job.location}</p>
+                        <p className="text-xs text-slate-500">
+                          {job.location} ·{" "}
+                          <span className="capitalize">{job.workMode}</span>
+                        </p>
                       </div>
                       <div className="flex items-center gap-2">
                         <a
@@ -553,7 +663,7 @@ export default function HomePage() {
                           onClick={() => markJobApplied(job)}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
                         >
-                          Open Career Site &amp; Apply
+                          Open Official Portal &amp; Apply
                           <ExternalLink className="h-3.5 w-3.5" />
                         </a>
                         <button
