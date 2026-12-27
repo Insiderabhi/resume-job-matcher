@@ -7,11 +7,18 @@ type Extractor = (
 
 let extractorPromise: Promise<Extractor> | null = null;
 
+function yieldToMain(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 30));
+}
+
 async function getEmbeddingExtractor(): Promise<Extractor> {
   if (!extractorPromise) {
     extractorPromise = (async () => {
       const { pipeline, env } = await import("@huggingface/transformers");
       env.allowLocalModels = false;
+      if (env.backends?.onnx?.wasm) {
+        env.backends.onnx.wasm.numThreads = 1;
+      }
       const pipe = await pipeline(
         "feature-extraction",
         "Xenova/all-MiniLM-L6-v2"
@@ -40,81 +47,118 @@ function findMatchedSkills(resume: ParsedResume, job: JobListing): string[] {
   return resume.skills.filter((skill) => jobText.includes(skill.toLowerCase()));
 }
 
-function keywordMatchScore(resume: ParsedResume, job: JobListing): MatchedJob {
-  const matchedSkills = findMatchedSkills(resume, job);
+export function keywordMatchJobs(
+  resume: ParsedResume,
+  jobs: JobListing[]
+): MatchedJob[] {
   const resumeWords = new Set(
     resume.rawText
       .toLowerCase()
       .split(/\W+/)
       .filter((w) => w.length > 3)
   );
-  const jobWords = `${job.title} ${job.tags.join(" ")} ${job.description}`
-    .toLowerCase()
-    .split(/\W+/)
-    .filter((w) => w.length > 3);
 
-  const uniqueJobWords = new Set(jobWords);
-  let overlap = 0;
-  for (const w of uniqueJobWords) {
-    if (resumeWords.has(w)) overlap++;
-  }
+  const matched = jobs.map((job) => {
+    const matchedSkills = findMatchedSkills(resume, job);
+    const jobWords = `${job.title} ${job.tags.join(" ")} ${job.description}`
+      .toLowerCase()
+      .split(/\W+/)
+      .filter((w) => w.length > 3);
 
-  const wordScore = uniqueJobWords.size
-    ? Math.min(1, overlap / Math.min(25, uniqueJobWords.size))
-    : 0;
-  const skillBoost = Math.min(1, matchedSkills.length / 4);
-  const score = Math.round((wordScore * 0.55 + skillBoost * 0.45) * 100);
+    const uniqueJobWords = new Set(jobWords);
+    let overlap = 0;
+    for (const w of uniqueJobWords) {
+      if (resumeWords.has(w)) overlap++;
+    }
 
-  return { ...job, score: Math.max(15, Math.min(98, score)), matchedSkills };
+    const wordScore = uniqueJobWords.size
+      ? Math.min(1, overlap / Math.min(25, uniqueJobWords.size))
+      : 0;
+    const skillBoost = Math.min(1, matchedSkills.length / 4);
+    const score = Math.round((wordScore * 0.55 + skillBoost * 0.45) * 100);
+
+    return {
+      ...job,
+      score: Math.max(15, Math.min(98, score)),
+      matchedSkills,
+    };
+  });
+
+  matched.sort((a, b) => b.score - a.score);
+  return matched;
 }
 
-export async function matchJobsWithResume(
+export async function refineTopMatchesWithAI(
   resume: ParsedResume,
-  jobs: JobListing[],
+  initialMatched: MatchedJob[],
   onStatus?: (msg: string) => void
 ): Promise<{ matched: MatchedJob[]; mode: "semantic-ai" | "keyword-fallback" }> {
-  if (!jobs.length) return { matched: [], mode: "keyword-fallback" };
+  if (!initialMatched.length) {
+    return { matched: [], mode: "keyword-fallback" };
+  }
 
   try {
-    onStatus?.("Loading open-source AI embedding model (all-MiniLM-L6-v2)...");
-    const extractor = await getEmbeddingExtractor();
-
-    onStatus?.("Computing semantic resume-to-job similarity...");
-    const resumeSnippet = resume.rawText.slice(0, 1500);
-    const jobSnippets = jobs.map(
-      (j) => `${j.title} at ${j.company}. Skills: ${j.tags.join(", ")}. ${j.description.slice(0, 400)}`
+    onStatus?.("Loading open-source AI model (all-MiniLM-L6-v2)...");
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("Model load timeout")), 15000)
     );
-
-    const [resumeVecList, jobVecList] = await Promise.all([
-      extractor(resumeSnippet, { pooling: "mean", normalize: true }).then((r) => r.tolist()),
-      extractor(jobSnippets, { pooling: "mean", normalize: true }).then((r) => r.tolist()),
+    const extractor = await Promise.race([
+      getEmbeddingExtractor(),
+      timeoutPromise,
     ]);
 
+    await yieldToMain();
+    const resumeSnippet = resume.rawText.slice(0, 1200);
+    const resumeVecList = await extractor(resumeSnippet, {
+      pooling: "mean",
+      normalize: true,
+    }).then((r) => r.tolist());
     const resumeVec = resumeVecList[0];
 
-    const matched: MatchedJob[] = jobs.map((job, idx) => {
-      const sim = cosineSimilarity(resumeVec, jobVecList[idx]);
-      // MiniLM cosine similarity for relevant matches usually falls in [0.15, 0.75]
-      const normalizedSim = Math.max(0, Math.min(1, (sim - 0.1) / 0.6));
-      const matchedSkills = findMatchedSkills(resume, job);
-      const skillScore = resume.skills.length
-        ? Math.min(1, matchedSkills.length / Math.min(5, resume.skills.length))
-        : 0.3;
+    // Re-rank top 24 candidates in small batches so the browser never freezes
+    const topCount = Math.min(24, initialMatched.length);
+    const topJobs = initialMatched.slice(0, topCount);
+    const restJobs = initialMatched.slice(topCount);
+    const batchSize = 4;
+    const refinedTop: MatchedJob[] = [];
 
-      const score = Math.round((normalizedSim * 0.7 + skillScore * 0.3) * 100);
-      return {
-        ...job,
-        score: Math.max(10, Math.min(99, score)),
-        matchedSkills,
-      };
-    });
+    for (let i = 0; i < topJobs.length; i += batchSize) {
+      onStatus?.(
+        `AI-scoring top matches (${Math.min(i + batchSize, topCount)}/${topCount})...`
+      );
+      await yieldToMain();
+      const batch = topJobs.slice(i, i + batchSize);
+      const snippets = batch.map(
+        (j) =>
+          `${j.title} at ${j.company}. Skills: ${j.tags.join(", ")}. ${j.description.slice(0, 350)}`
+      );
+      const vecs = await extractor(snippets, {
+        pooling: "mean",
+        normalize: true,
+      }).then((r) => r.tolist());
 
-    matched.sort((a, b) => b.score - a.score);
-    return { matched, mode: "semantic-ai" };
+      for (let k = 0; k < batch.length; k++) {
+        const job = batch[k];
+        const sim = cosineSimilarity(resumeVec, vecs[k]);
+        const normalizedSim = Math.max(0, Math.min(1, (sim - 0.1) / 0.6));
+        const skillScore = resume.skills.length
+          ? Math.min(
+              1,
+              job.matchedSkills.length / Math.min(5, resume.skills.length)
+            )
+          : 0.3;
+        const score = Math.round((normalizedSim * 0.7 + skillScore * 0.3) * 100);
+        refinedTop.push({
+          ...job,
+          score: Math.max(10, Math.min(99, score)),
+        });
+      }
+    }
+
+    const combined = [...refinedTop, ...restJobs];
+    combined.sort((a, b) => b.score - a.score);
+    return { matched: combined, mode: "semantic-ai" };
   } catch {
-    onStatus?.("Using fast keyword matching fallback...");
-    const matched = jobs.map((j) => keywordMatchScore(resume, j));
-    matched.sort((a, b) => b.score - a.score);
-    return { matched, mode: "keyword-fallback" };
+    return { matched: initialMatched, mode: "keyword-fallback" };
   }
 }
